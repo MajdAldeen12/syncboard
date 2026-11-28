@@ -6,11 +6,12 @@
   "scripts": {
     "dev": "wrangler dev --ip 127.0.0.1 --port 8787",
     "lint": "eslint",
-    "typecheck": "wrangler types --strict-vars=false && tsc --noEmit",
-    "test": "vitest run"
+    "typecheck": "wrangler types --strict-vars=false && tsc --noEmit && tsc --noEmit -p integration",
+    "test": "vitest run && vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@syncboard/core": "workspace:*",
+    "@syncboard/db": "workspace:*",
     "lib0": "^0.2.117",
     "partyserver": "^0.5.10",
     "y-partyserver": "^2.2.0",
@@ -19,6 +20,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260702.1",
     "@eslint/js": "^9.39.5",
+    "@types/node": "catalog:",
     "eslint": "catalog:",
     "typescript": "catalog:",
     "typescript-eslint": "^8.72.2",

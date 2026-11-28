@@ -14,6 +14,7 @@ function fakeStorage(): KeyValueStorage & { data: Map<string, unknown> } {
     put: async (key: string, value: unknown) => {
       data.set(key, value);
     },
+    delete: async (key: string) => data.delete(key),
   };
 }
 

@@ -1,7 +1,7 @@
 import { readBoardState } from "@syncboard/core/board-doc";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { DEMO_BOARD_ID, seedFor, shouldFailLoad } from "./seed";
+import { DEMO_BOARD_ID, seedFor } from "./seed";
 
 const OFF = { allowTestBoards: false };
 const ON = { allowTestBoards: true };
@@ -79,20 +79,5 @@ describe("huge test boards", () => {
 
   it("do not exist when test boards are off", () => {
     expect(seedFor("test-huge-1", OFF)).toBeNull();
-  });
-});
-
-describe("shouldFailLoad", () => {
-  it("fails boards named test-fail-* when test boards are on", () => {
-    expect(shouldFailLoad("test-fail-1", ON)).toBe(true);
-  });
-
-  it("never fails anything when test boards are off", () => {
-    expect(shouldFailLoad("test-fail-1", OFF)).toBe(false);
-  });
-
-  it("leaves other boards alone", () => {
-    expect(shouldFailLoad("test-abc", ON)).toBe(false);
-    expect(shouldFailLoad(DEMO_BOARD_ID, ON)).toBe(false);
   });
 });

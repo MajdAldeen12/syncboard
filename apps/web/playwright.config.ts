@@ -25,8 +25,12 @@ export default defineConfig({
     {
       // The real sync server, run locally. ALLOW_TEST_BOARDS lets each test
       // use a board of its own (see apps/sync/src/seed.ts). Its storage goes
-      // to a folder that `pnpm e2e` empties before each run.
-      command: `pnpm --filter @syncboard/sync exec wrangler dev --ip ${LOOPBACK} --port ${SYNC_PORT} --var ALLOW_TEST_BOARDS:1 --persist-to .wrangler/e2e`,
+      // to a folder that `pnpm e2e` empties before each run. Its settings
+      // come from without-database.vars instead of .dev.vars, so it never
+      // writes to a developer's Supabase project: every board stays in
+      // Durable Object storage, as in CI. Supabase is covered by the sync
+      // server's integration tests (apps/sync/integration).
+      command: `pnpm --filter @syncboard/sync exec wrangler dev --ip ${LOOPBACK} --port ${SYNC_PORT} --var ALLOW_TEST_BOARDS:1 --persist-to .wrangler/e2e --env-file without-database.vars`,
       url: `http://${SYNC_HOST}/health`,
       reuseExistingServer: false,
       timeout: 120_000,

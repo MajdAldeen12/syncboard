@@ -4,6 +4,7 @@ import type { SnapshotStore } from "./room-load";
 export interface KeyValueStorage {
   get<T>(key: string): Promise<T | undefined>;
   put(key: string, value: unknown): Promise<void>;
+  delete(key: string): Promise<boolean>;
 }
 
 const SNAPSHOT_KEY = "snapshot";
