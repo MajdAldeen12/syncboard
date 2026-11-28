@@ -75,15 +75,3 @@ function largeBoard(titles: readonly string[], perColumn: number): BoardState {
 
   return { title: "Large board", columns, cards };
 }
-
-/**
- * Whether loading this board should fail on purpose. Only for tests of what
- * happens when storage is down: boards named `test-fail-*`, and only when
- * test boards are switched on.
- */
-export function shouldFailLoad(
-  boardId: string,
-  options: TestBoardOptions,
-): boolean {
-  return options.allowTestBoards && boardId.startsWith("test-fail-");
-}

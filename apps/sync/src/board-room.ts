@@ -2,7 +2,6 @@ import { SYNC_CLOSE_CODES } from "@syncboard/core/sync-status";
 import type { Connection, ConnectionContext, WSMessage } from "partyserver";
 import { YServer } from "y-partyserver";
 import * as Y from "yjs";
-import { durableObjectSnapshotStore } from "./durable-object-store";
 import {
   acceptPresence,
   decodeAwarenessMessage,
@@ -12,8 +11,12 @@ import {
   roster,
   type PresenceMemory,
 } from "./presence-relay";
-import { loadBoard, type SnapshotStore } from "./room-load";
-import { seedFor, shouldFailLoad, type TestBoardOptions } from "./seed";
+import { loadBoard } from "./room-load";
+import { createRoomStore, postgresTable } from "./room-store";
+import { seedFor, type TestBoardOptions } from "./seed";
+import { chooseStorage } from "./storage-choice";
+import { redact } from "./timeout";
+import { retryDelayMs, type RoomStore } from "./write-through-store";
 
 /** Why this room is turning connections away. */
 interface Refusal {
@@ -68,16 +71,63 @@ export class BoardRoom extends YServer<Env> {
     return { allowTestBoards: this.env.ALLOW_TEST_BOARDS === "1" };
   }
 
-  get #store(): SnapshotStore {
-    if (shouldFailLoad(this.name, this.#testBoards)) {
-      return {
-        load: async () => {
-          throw new Error("Storage failure requested by a test board.");
-        },
-        save: async () => {},
-      };
-    }
-    return durableObjectSnapshotStore(this.ctx.storage);
+  /**
+   * The Supabase connection string, if the server was given one (locally,
+   * in apps/sync/.dev.vars). Read through a cast because `wrangler types`
+   * only knows about it on machines that have the file.
+   */
+  get #databaseUrl(): string | undefined {
+    const url = (this.env as { DATABASE_URL?: unknown }).DATABASE_URL;
+    return typeof url === "string" && url !== "" ? url : undefined;
+  }
+
+  #roomStore: RoomStore | null = null;
+
+  /**
+   * Made once per instance: the write-through store keeps the order of its
+   * writes to Supabase in memory.
+   */
+  get #store(): RoomStore {
+    this.#roomStore ??= createRoomStore({
+      kind: chooseStorage(this.name, {
+        ...this.#testBoards,
+        databaseConfigured: this.#databaseUrl !== undefined,
+      }),
+      storage: this.ctx.storage,
+      openTable: () => postgresTable(this.#databaseUrl!),
+      onRemoteBehind: (error, attempts) =>
+        this.#supabaseBehind(error, attempts),
+    });
+    return this.#roomStore;
+  }
+
+  /**
+   * A write to Supabase failed. The change is safe in the room's own
+   * storage; an alarm tries Supabase again later, even if nobody edits the
+   * board again. Alarms survive hibernation and restarts.
+   */
+  async #supabaseBehind(error: unknown, attempts: number): Promise<void> {
+    const delay = retryDelayMs(attempts);
+    console.error(
+      `Board ${this.name}: could not write to Supabase (${attempts} in a row). ` +
+        `Kept in the room's storage; trying again in ${delay / 1000} s. ` +
+        this.#describe(error),
+    );
+    await this.ctx.storage.setAlarm(Date.now() + delay);
+  }
+
+  override async onAlarm(): Promise<void> {
+    // A failure here reports itself again and sets the next alarm.
+    await this.#store.flush(this.name);
+  }
+
+  /** An error as one line, without the connection string or password. */
+  #describe(error: unknown): string {
+    const text =
+      error instanceof Error
+        ? `${error.name}: ${error.message}${"code" in error ? ` (${String(error.code)})` : ""}`
+        : String(error);
+    return redact(text, this.#databaseUrl);
   }
 
   override async onLoad(): Promise<void> {
@@ -99,7 +149,9 @@ export class BoardRoom extends YServer<Env> {
         };
         return;
       case "unavailable":
-        console.error(`Board ${this.name}: storage unavailable.`, result.error);
+        console.error(
+          `Board ${this.name}: storage unavailable. ${this.#describe(result.error)}`,
+        );
         this.#refusal = {
           code: SYNC_CLOSE_CODES.storageUnavailable,
           reason: "storage unavailable",

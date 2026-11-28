@@ -3,6 +3,8 @@
   "name": "syncboard-sync",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-01",
+  // postgres.js (the snapshot store in Supabase) needs the Node.js APIs.
+  "compatibility_flags": ["nodejs_compat"],
   "vars": {
     // "1" lets tests use throwaway boards named test-*. Never set in production.
     "ALLOW_TEST_BOARDS": "0",

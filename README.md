@@ -2,7 +2,7 @@
 
 A real-time collaborative kanban board. Several people can drag cards, edit text and see each other's cursors, and edits made offline merge cleanly on reconnect.
 
-> **Status:** early development, local only. The board at `/demo` has drag and drop (mouse, touch and keyboard) and live text editing, and syncs through a sync server that runs on your machine: open it in two browsers and watch one follow the other, with each person's avatar, pointer and "is editing" tag. Each browser keeps its own copy, so edits made while disconnected merge when the connection returns. The home page introduces the project with GSAP animation. Nothing is deployed yet; sign-in, sharing and saving to a database are still to come. See [docs/PLAN.md](docs/PLAN.md) for the architecture and milestones.
+> **Status:** early development, local only. The board at `/demo` has drag and drop (mouse, touch and keyboard) and live text editing, and syncs through a sync server that runs on your machine: open it in two browsers and watch one follow the other, with each person's avatar, pointer and "is editing" tag. Each browser keeps its own copy, so edits made while disconnected merge when the connection returns. The home page introduces the project with GSAP animation. Given a Supabase database, the sync server also writes every board through to Postgres and restores it from there. Nothing is deployed yet; sign-in and sharing are still to come. See [docs/PLAN.md](docs/PLAN.md) for the architecture and milestones.
 
 ## Stack
 
@@ -22,6 +22,18 @@ pnpm dev
 
 This starts the web app on `http://localhost:3000` and the sync server on `http://127.0.0.1:8787`. Open `http://localhost:3000/demo`.
 
+That is all the board needs: without a database, the sync server keeps boards in its own local storage. To keep them in Supabase as well:
+
+1. Create a Supabase project.
+2. Put its transaction pooler connection string (port 6543) in `apps/web/.env.local` and `apps/sync/.dev.vars` as `DATABASE_URL`. See `.env.example`.
+3. Create the tables:
+
+   ```bash
+   pnpm --filter @syncboard/db migrate
+   ```
+
+`docs/decisions/0007-supabase-persistence.md` explains how the sync server uses the database.
+
 The browser tests need a browser installed once:
 
 ```bash
@@ -36,7 +48,7 @@ pnpm --filter @syncboard/web exec playwright install chromium
 | `pnpm build`        | Production build of the web app         |
 | `pnpm lint`         | ESLint across all packages              |
 | `pnpm typecheck`    | TypeScript across all packages          |
-| `pnpm test`         | Unit tests (Vitest)                     |
+| `pnpm test`         | Unit and integration tests (Vitest)     |
 | `pnpm e2e`          | Browser tests (Playwright)              |
 | `pnpm format`       | Format the repository with Prettier     |
 | `pnpm format:check` | Check formatting without changing files |
@@ -46,6 +58,7 @@ pnpm --filter @syncboard/web exec playwright install chromium
 - `apps/web`: the Next.js app
 - `apps/sync`: the sync server, a Cloudflare Worker with one Durable Object per board
 - `packages/core`: framework-free logic (board store, Yjs board model, text editing, ordering, sync status, permissions), unit tested
+- `packages/db`: the Postgres schema (Drizzle), its migrations, and the snapshot queries
 - `docs/`: the build plan and decision records
 
 ## Licence
