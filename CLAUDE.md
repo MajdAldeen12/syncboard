@@ -4,7 +4,7 @@ Real-time collaborative kanban web app. Free public tool and portfolio piece: vi
 
 **Keep this file current.** Update "Resume here" and "Current status" at the end of every working session and whenever a milestone or decision changes. Work may continue from a different Claude account, so anything not written here or in `docs/` is lost.
 
-## Resume here (last updated 2026-11-27)
+## Resume here (last updated 2026-11-28)
 
 - **State:** `main` holds milestones 0 to 2, M3 stage 1, M4, M6, M7 and M8. M8 (design pass, accessibility, performance) was merged through pull request 7 on 2026-11-27, after both CI jobs passed on it, and the CI run on `main` passed too. Every M8 done check is met except sharing in the keyboard walkthrough, which waits for M5 (`docs/decisions/0006-accessibility-and-performance.md`).
 - **Next:** every remaining milestone needs something from the owner: M3 stage 2 and M5 need a development Supabase project, M9 needs hosting accounts, and the sync server must not be deployed before M5. Until then, the "Open items" without a milestone are fair game.
@@ -14,7 +14,7 @@ Real-time collaborative kanban web app. Free public tool and portfolio piece: vi
     - Deleting a card shows "Card deleted · Undo".
     - The single header bar.
     - Someone else's pointer pinned at the board's edge when it is out of sight.
-  - A development Supabase project, needed for M3 stage 2 and M5.
+  - A development Supabase project, needed for M3 stage 2 and M5. Walked through on 2026-11-28: the owner creates the project and pastes its strings into the two prepared files (see "Next: M3 stage 2").
   - A look at `/demo` as two people: two different browsers, or one normal and one private window. Two tabs of the same browser are the same guest, so they show one avatar (and each other's pointer). `pnpm dev` starts the sync server too.
   - OK to delete the merged branches `m1-static-board`, `m2-yjs-board`, `m3-sync-server`, `m4-presence`, `m6-motion-polish`, `m7-landing-page` and `m8-design-pass` (local and on GitHub), and the leftover `minimumReleaseAgeExclude` entry in `pnpm-workspace.yaml`.
 - **First time on a machine:** `pnpm install`, then `pnpm --filter @syncboard/web exec playwright install chromium`. Run the full gate (see "Working a milestone") to confirm a clean start before changing anything.
@@ -65,7 +65,7 @@ Multiple people drag cards, edit text and see each other's cursors and presence.
 - Permission checks run on the server, never only in the client. Every server action and route handler calls `requireBoardAccess` first. Drizzle bypasses RLS, so roles are enforced in `packages/core/permissions`.
 - RLS is enabled on every table with no policies, to block the public Data API key.
 - Yjs and permission logic stay in small `packages/core` modules with Vitest tests. No React, Next or Workers imports there.
-- Database: Supabase shared pooler, transaction mode, `prepare: false`. Migrations use the direct connection string.
+- Database: Supabase shared pooler, transaction mode, `prepare: false`. Migrations use a session-mode connection: the direct connection where the network has IPv6, otherwise the shared pooler's session mode (port 5432 on the pooler host). The owner's machine has no working IPv6 (checked 2026-11-28), so there `DATABASE_URL_DIRECT` is the session pooler.
 - Schema changes go through `drizzle-kit generate`; commit the SQL. Never edit an applied migration.
 - Secrets live in `.env.local` and hosting dashboards. Never commit them or paste them into chat.
 - Check current docs before using Next.js, Drizzle, Supabase SSR, dnd-kit or y-partyserver APIs; they changed recently.
@@ -102,7 +102,7 @@ CI (`.github/workflows/ci.yml`) has two jobs on pushes to `main` and on pull req
 
 Stage 1 is done (see "Sync server: how it works and why"). The M3 done checks are in `docs/PLAN.md` under "M3"; the one stage 1 could not meet is "restarting the sync server restores the board from Supabase".
 
-- **Needs a Supabase project.** The owner creates a development project and puts the pooler and direct connection strings into `apps/sync/.dev.vars` and `apps/web/.env.local` themselves (see `.env.example`). Never ask for them in chat.
+- **Needs a Supabase project.** The owner creates a development project and puts the connection strings into `apps/sync/.dev.vars` and `apps/web/.env.local` themselves. Never ask for them in chat. Both files were created on the owner's machine on 2026-11-28 with the variable names and empty values (both are gitignored): `DATABASE_URL` (transaction pooler, port 6543) in both, plus in the web file `DATABASE_URL_DIRECT` (session pooler, port 5432, for migrations), `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Before starting, check that they are filled without printing them: for example, list which variables in each file are non-empty, never their values.
 - **Build:** `packages/db` (schema from the plan, RLS on with no policies, first migration), a spike on Postgres access from the Durable Object (`postgres.js` through the pooler; fallbacks Hyperdrive or the Supabase Data API), then a Supabase-backed `SnapshotStore`.
 - **Only the store changes.** `loadBoard` in `apps/sync/src/room-load.ts` already applies the failed-load rule to any `SnapshotStore`, and `BoardRoom` already refuses connections and skips saving after a failed load.
 - **Decide in the spike:** whether Durable Object storage stays as the working copy with Supabase written through. `docs/decisions/0001-durable-object-hibernation.md` explains why that is likely needed: every wake-up is a load.
