@@ -8,6 +8,13 @@
   "vars": {
     // "1" lets tests use throwaway boards named test-*. Never set in production.
     "ALLOW_TEST_BOARDS": "0",
+    // Pages that may open a connection, comma-separated. These are where
+    // `pnpm dev` serves the web app; a deployment sets its own.
+    "ALLOWED_ORIGINS": "http://localhost:3000,http://127.0.0.1:3000",
+    // Base64 SPKI Ed25519 key that checks sync tickets. Locally it comes from
+    // .dev.vars (scripts/ticket-keys.mjs writes it). Without one, every
+    // connection is refused.
+    "SYNC_TICKET_PUBLIC_KEY": "",
   },
   "durable_objects": {
     // PartyServer routes /parties/board/<room> to this binding ("Board" in kebab case).

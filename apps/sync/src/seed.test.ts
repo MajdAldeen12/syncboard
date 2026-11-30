@@ -81,3 +81,10 @@ describe("huge test boards", () => {
     expect(seedFor("test-huge-1", OFF)).toBeNull();
   });
 });
+
+describe("missing test boards", () => {
+  it("do not exist even when test boards are on, so tests can reach a board that is not there", () => {
+    expect(seedFor("test-missing-1", ON)).toBeNull();
+    expect(seedFor("test-missing-1", OFF)).toBeNull();
+  });
+});

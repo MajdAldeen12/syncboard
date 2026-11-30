@@ -10,7 +10,8 @@
     "./permissions": "./src/permissions/index.ts",
     "./presence": "./src/presence/index.ts",
     "./sync-status": "./src/sync-status/index.ts",
-    "./text-binding": "./src/text-binding/index.ts"
+    "./text-binding": "./src/text-binding/index.ts",
+    "./ticket": "./src/ticket/index.ts"
   },
   "scripts": {
     "lint": "eslint",
@@ -28,6 +29,7 @@
   },
   "dependencies": {
     "fractional-indexing-jittered": "^1.1.0",
+    "jose": "6.2.18",
     "nanoid": "^6.0.2",
     "yjs": "catalog:"
   }

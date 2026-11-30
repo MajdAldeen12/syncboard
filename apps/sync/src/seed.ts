@@ -34,6 +34,9 @@ export function seedFor(
 ): Uint8Array | null {
   const isTestBoard = options.allowTestBoards && boardId.startsWith("test-");
   if (boardId !== DEMO_BOARD_ID && !isTestBoard) return null;
+  // A test board that does not exist, for tests of a missing board: a
+  // ticket can be had for it, but the room has nothing to serve.
+  if (isTestBoard && boardId.startsWith("test-missing-")) return null;
 
   if (isTestBoard && boardId.startsWith("test-large-")) {
     return encodeBoardState(

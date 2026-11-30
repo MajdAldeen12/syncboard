@@ -14,6 +14,15 @@ const ALLOW_TEST_BOARDS = process.env.NEXT_PUBLIC_ALLOW_TEST_BOARDS === "1";
 
 const TEST_BOARD_ID = /^test-[A-Za-z0-9-]{1,60}$/;
 
+/**
+ * Whether anyone may join `boardId` as a guest, without signing in: the demo
+ * board, and test boards in a build that has them switched on.
+ */
+export function isGuestBoard(boardId: string): boolean {
+  if (boardId === DEMO_BOARD_ID) return true;
+  return ALLOW_TEST_BOARDS && TEST_BOARD_ID.test(boardId);
+}
+
 /** The board a `/demo` URL refers to: the demo board unless a test asks otherwise. */
 export function boardIdFromSearch(search: string): string {
   if (!ALLOW_TEST_BOARDS) return DEMO_BOARD_ID;

@@ -31,7 +31,15 @@ describe("refusalFromCloseCode", () => {
   });
 
   it("treats every other close as an ordinary disconnect", () => {
-    for (const code of [1000, 1001, 1006, 4000, 4999]) {
+    for (const code of [
+      1000,
+      1001,
+      1006,
+      4000,
+      4999,
+      // Reconnect with a fresh ticket: nothing to show the person.
+      SYNC_CLOSE_CODES.ticketRequired,
+    ]) {
       expect(refusalFromCloseCode(code)).toBeNull();
     }
   });

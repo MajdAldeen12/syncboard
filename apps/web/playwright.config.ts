@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
 import {
   LOOPBACK,
@@ -8,6 +9,18 @@ import {
 } from "./e2e/ports";
 
 const isCI = Boolean(process.env.CI);
+
+// A ticket key pair for this run only: the web app signs with one half, the
+// sync server checks with the other. A developer's own keys in .env.local
+// and .dev.vars are never used. (Workers load this file too and make pairs
+// of their own, but only this process starts the servers.)
+const keys = generateKeyPairSync("ed25519");
+const TICKET_PRIVATE_KEY = keys.privateKey
+  .export({ format: "der", type: "pkcs8" })
+  .toString("base64");
+const TICKET_PUBLIC_KEY = keys.publicKey
+  .export({ format: "der", type: "spki" })
+  .toString("base64");
 
 export default defineConfig({
   testDir: "./e2e",
@@ -30,7 +43,9 @@ export default defineConfig({
       // writes to a developer's Supabase project: every board stays in
       // Durable Object storage, as in CI. Supabase is covered by the sync
       // server's integration tests (apps/sync/integration).
-      command: `pnpm --filter @syncboard/sync exec wrangler dev --ip ${LOOPBACK} --port ${SYNC_PORT} --var ALLOW_TEST_BOARDS:1 --persist-to .wrangler/e2e --env-file without-database.vars`,
+      // --var takes precedence over the settings file: only the test web
+      // app's pages may connect, with tickets signed by this run's key.
+      command: `pnpm --filter @syncboard/sync exec wrangler dev --ip ${LOOPBACK} --port ${SYNC_PORT} --var ALLOW_TEST_BOARDS:1 --var ALLOWED_ORIGINS:${WEB_ORIGIN} --var SYNC_TICKET_PUBLIC_KEY:${TICKET_PUBLIC_KEY} --persist-to .wrangler/e2e --env-file without-database.vars`,
       url: `http://${SYNC_HOST}/health`,
       reuseExistingServer: false,
       timeout: 120_000,
@@ -48,6 +63,8 @@ export default defineConfig({
         NEXT_DIST_DIR: ".next-e2e",
         NEXT_PUBLIC_SYNC_HOST: SYNC_HOST,
         NEXT_PUBLIC_ALLOW_TEST_BOARDS: "1",
+        // Set here, it wins over the one in .env.local.
+        SYNC_TICKET_PRIVATE_KEY: TICKET_PRIVATE_KEY,
       },
     },
   ],

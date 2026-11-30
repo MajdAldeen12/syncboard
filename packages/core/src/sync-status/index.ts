@@ -10,6 +10,12 @@ export const SYNC_CLOSE_CODES = {
   storageUnavailable: 4503,
   /** There is no such board. */
   boardNotFound: 4404,
+  /**
+   * The connection has no valid ticket any more (it has been open for its
+   * longest allowed time, or the room was never told who it is). Not a
+   * refusal: the browser reconnects at once with a fresh ticket.
+   */
+  ticketRequired: 4401,
 } as const;
 
 export type Refusal = "storage-unavailable" | "board-not-found";
