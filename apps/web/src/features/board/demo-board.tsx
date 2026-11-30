@@ -6,8 +6,8 @@ import { AvatarStack } from "@/features/presence/avatar-stack";
 import { PeopleAnnouncer } from "@/features/presence/people-announcer";
 import { SelfHint } from "@/features/presence/self-hint";
 import { createBoardSession } from "@/lib/board-session";
-import { loadGuest } from "@/lib/guest-identity";
 import { SYNC_HOST, boardIdFromSearch } from "@/lib/sync-config";
+import { fetchGuestGrant } from "@/lib/ticket-grant";
 import { Board } from "./board";
 import { BoardLoading, BoardUnavailable } from "./board-placeholder";
 import { SyncIndicator } from "./sync-indicator";
@@ -27,8 +27,13 @@ export function DemoBoard() {
       : createBoardSession(boardIdFromSearch(window.location.search)),
   );
 
-  // Until there is sign-in, everyone is a guest with a made-up name.
-  useEffect(() => session?.connect(SYNC_HOST, loadGuest()), [session]);
+  // Everyone on the demo board is a guest. The web app makes up a name and
+  // colour on the first visit, keeps them in a cookie, and signs a ticket
+  // for every connection.
+  useEffect(
+    () => session?.connect(SYNC_HOST, () => fetchGuestGrant(session.boardId)),
+    [session],
+  );
 
   const status = useSyncExternalStore(
     session?.subscribeStatus ?? subscribeToNothing,

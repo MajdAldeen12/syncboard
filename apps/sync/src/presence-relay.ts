@@ -191,3 +191,32 @@ export function roster(
   }
   return present;
 }
+
+/** Who a connection's ticket says its person is. */
+export interface StampedUser {
+  readonly id: string;
+  readonly name: string;
+  readonly color: string;
+}
+
+/**
+ * Puts the person from the connection's ticket into each state, in place of
+ * whoever the client said it was. A client can still say anything about its
+ * pointer, but not pass itself off as someone else: the name and colour the
+ * others see are the ones the web app signed.
+ */
+export function stampUser(
+  entries: readonly AwarenessEntry[],
+  user: StampedUser,
+): AwarenessEntry[] {
+  return entries.map((entry) => {
+    if (entry.state === null) return entry;
+    // Already checked to be the JSON text of an object when decoded.
+    const state = JSON.parse(entry.state) as Record<string, unknown>;
+    const stamped = {
+      ...state,
+      user: { id: user.id, name: user.name, color: user.color },
+    };
+    return { ...entry, state: JSON.stringify(stamped) };
+  });
+}

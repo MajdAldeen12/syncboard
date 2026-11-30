@@ -14,6 +14,7 @@ import {
   encodeAwarenessMessage,
   readMemory,
   roster,
+  stampUser,
   type AwarenessEntry,
   type PresenceMemory,
 } from "./presence-relay";
@@ -341,5 +342,61 @@ describe("readMemory", () => {
     ["a state that is not text", { ...stored, state: { user: 1 } }],
   ])("reads %s as no memory", (_label, value) => {
     expect(readMemory(value)).toBeNull();
+  });
+});
+
+describe("stampUser", () => {
+  const TICKET_USER = { id: "user-1", name: "Ana", color: "#2563eb" };
+
+  function state(value: unknown): string {
+    return JSON.stringify(value);
+  }
+
+  it("replaces who a client says it is with who its ticket says", () => {
+    const [entry] = stampUser(
+      [
+        {
+          clientId: 7,
+          clock: 1,
+          state: state({
+            user: { id: "user-2", name: "The owner", color: "#000000" },
+            cursor: { over: "board", x: 10, y: 20 },
+          }),
+        },
+      ],
+      TICKET_USER,
+    );
+    expect(JSON.parse(entry!.state!)).toEqual({
+      user: TICKET_USER,
+      cursor: { over: "board", x: 10, y: 20 },
+    });
+  });
+
+  it("adds who the client is when it said nothing about it", () => {
+    const [entry] = stampUser(
+      [{ clientId: 7, clock: 1, state: state({ cursor: null }) }],
+      TICKET_USER,
+    );
+    expect(JSON.parse(entry!.state!)).toEqual({
+      cursor: null,
+      user: TICKET_USER,
+    });
+  });
+
+  it("leaves a departure as it is", () => {
+    expect(
+      stampUser([{ clientId: 7, clock: 2, state: null }], TICKET_USER),
+    ).toEqual([{ clientId: 7, clock: 2, state: null }]);
+  });
+
+  it("is what a browser then reads as the person", () => {
+    const [entry] = stampUser(
+      [{ clientId: 7, clock: 1, state: state({ user: { id: "x" } }) }],
+      TICKET_USER,
+    );
+    const message = encodeAwarenessMessage([entry!]);
+    const watcher = client(99);
+    applyAwarenessUpdate(watcher, payload(message), "server");
+    expect(watcher.getStates().get(7)).toMatchObject({ user: TICKET_USER });
   });
 });

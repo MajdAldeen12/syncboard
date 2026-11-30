@@ -13,19 +13,30 @@ import { SYNC_HOST } from "./ports";
 const LAST_CARD = "Open the demo board";
 const SOCKETS = /\/parties\//;
 
-/** The code the sync server closes a connection to `boardId` with. */
+/**
+ * The code the sync server closes a connection to `boardId` with, for a
+ * connection made the way the app makes one: with a ticket from the web app.
+ */
 function closeCode(page: Page, boardId: string): Promise<number> {
   return page.evaluate(
-    (url) =>
-      new Promise<number>((resolve, reject) => {
+    async ({ host, board }) => {
+      const response = await fetch("/api/demo/ticket", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ board }),
+      });
+      const { ticket } = (await response.json()) as { ticket: string };
+      const url = `ws://${host}/parties/board/${board}?ticket=${encodeURIComponent(ticket)}`;
+      return new Promise<number>((resolve, reject) => {
         const socket = new WebSocket(url);
         socket.onclose = (event) => resolve(event.code);
         setTimeout(
           () => reject(new Error("The socket was not closed.")),
           10_000,
         );
-      }),
-    `ws://${SYNC_HOST}/parties/board/${boardId}`,
+      });
+    },
+    { host: SYNC_HOST, board: boardId },
   );
 }
 
@@ -182,8 +193,13 @@ test.describe("the server's storage", () => {
   });
 
   test("a board that does not exist is refused", async ({ page }) => {
-    await page.goto("/");
+    // The test server has no board named test-missing-*.
+    const boardId = `test-missing-${crypto.randomUUID().slice(0, 8)}`;
+    await page.goto(boardUrl(boardId));
 
-    expect(await closeCode(page, "no-such-board")).toBe(4404);
+    await expect(
+      page.locator('[data-board-state="unavailable"]'),
+    ).toHaveAttribute("data-reason", "board-not-found");
+    expect(await closeCode(page, boardId)).toBe(4404);
   });
 });

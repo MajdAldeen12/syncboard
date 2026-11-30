@@ -3,12 +3,22 @@ import type { Connection, ConnectionContext, WSMessage } from "partyserver";
 import { YServer } from "y-partyserver";
 import * as Y from "yjs";
 import {
+  ACCESS_HEADER,
+  accessFromHeader,
+  connectionExpired,
+  connectionLimitMs,
+  mayEdit,
+  readAccess,
+  type RoomAccess,
+} from "./access";
+import {
   acceptPresence,
   decodeAwarenessMessage,
   departure,
   encodeAwarenessMessage,
   readMemory,
   roster,
+  stampUser,
   type PresenceMemory,
 } from "./presence-relay";
 import { loadBoard } from "./room-load";
@@ -29,6 +39,9 @@ interface Refusal {
 /** How long to wait before asking storage again after it failed. */
 const RETRY_LOAD_AFTER_MS = 5_000;
 
+/** How often, at most, every connection is checked for its age. */
+const SWEEP_EVERY_MS = 60_000;
+
 /**
  * What the room keeps with a connection. It lives in the WebSocket's
  * attachment, so it is still there after the room has hibernated.
@@ -36,10 +49,27 @@ const RETRY_LOAD_AFTER_MS = 5_000;
  */
 interface ConnectionMemory {
   readonly presence?: PresenceMemory | null;
+  /** Who is on the connection, from their ticket. */
+  readonly access?: RoomAccess | null;
+  /** When the connection opened, in milliseconds since the epoch. */
+  readonly since?: number;
+}
+
+function memoryOf(connection: Connection): ConnectionMemory | null {
+  return connection.state as ConnectionMemory | null;
 }
 
 function presenceOf(connection: Connection): PresenceMemory | null {
-  return readMemory((connection.state as ConnectionMemory | null)?.presence);
+  return readMemory(memoryOf(connection)?.presence);
+}
+
+function accessOf(connection: Connection): RoomAccess | null {
+  return readAccess(memoryOf(connection)?.access);
+}
+
+function sinceOf(connection: Connection): number {
+  const since = memoryOf(connection)?.since;
+  return typeof since === "number" ? since : Number.NaN;
 }
 
 function bytesOf(message: Exclude<WSMessage, string>): Uint8Array {
@@ -66,9 +96,19 @@ export class BoardRoom extends YServer<Env> {
 
   #refusal: Refusal | null = null;
   #lastLoadAttempt = 0;
+  #lastSweep = 0;
 
   get #testBoards(): TestBoardOptions {
     return { allowTestBoards: this.env.ALLOW_TEST_BOARDS === "1" };
+  }
+
+  /** Thirty minutes; shorter only on a test server that asks for it. */
+  get #connectionLimitMs(): number {
+    return connectionLimitMs({
+      ...this.#testBoards,
+      testLimit: (this.env as { TEST_CONNECTION_LIMIT_MS?: unknown })
+        .TEST_CONNECTION_LIMIT_MS,
+    });
   }
 
   /**
@@ -192,6 +232,21 @@ export class BoardRoom extends YServer<Env> {
       connection.close(this.#refusal.code, this.#refusal.reason);
       return;
     }
+
+    // The Worker checked the ticket and put what it says in this header.
+    // A request without it did not come through the Worker's check.
+    const access = accessFromHeader(ctx.request.headers.get(ACCESS_HEADER));
+    if (access === null) {
+      connection.close(SYNC_CLOSE_CODES.ticketRequired, "ticket required");
+      return;
+    }
+    connection.setState((previous: unknown) => ({
+      ...(previous as ConnectionMemory | null),
+      access,
+      since: Date.now(),
+    }));
+    this.#closeExpiredConnections();
+
     await super.onConnect(connection, ctx);
 
     // Tell the newcomer who is already here. What each person last said is
@@ -206,16 +261,38 @@ export class BoardRoom extends YServer<Env> {
     connection: Connection,
     message: WSMessage,
   ): void | Promise<void> {
+    const access = accessOf(connection);
+    if (
+      access === null ||
+      connectionExpired(
+        sinceOf(connection),
+        Date.now(),
+        this.#connectionLimitMs,
+      )
+    ) {
+      // Its ticket no longer covers it. The browser reconnects with a new one.
+      connection.close(SYNC_CLOSE_CODES.ticketRequired, "ticket required");
+      return;
+    }
+    this.#closeExpiredConnections();
+
     const entries =
       typeof message === "string"
         ? null
         : decodeAwarenessMessage(bytesOf(message));
-    // Not presence: the document, which y-partyserver handles.
+    // Not presence: the document, which y-partyserver handles. It asks
+    // isReadOnly first and drops a viewer's changes.
     if (entries === null) return super.onMessage(connection, message);
 
     // Whether the connection may change the document is not asked here.
-    // Someone who may only look at a board is still on it.
-    const { memory, relay } = acceptPresence(presenceOf(connection), entries);
+    // Someone who may only look at a board is still on it. Who they are is
+    // taken from their ticket, not from what their browser says.
+    const stamped = stampUser(entries, {
+      id: access.userId,
+      name: access.name,
+      color: access.color,
+    });
+    const { memory, relay } = acceptPresence(presenceOf(connection), stamped);
     if (relay.length === 0) return;
 
     connection.setState((previous: unknown) => ({
@@ -243,6 +320,24 @@ export class BoardRoom extends YServer<Env> {
     return super.onClose(connection, code, reason, wasClean);
   }
 
+  /**
+   * Closes every connection that has been open for longer than a ticket
+   * covers, at most once a minute. Their browsers reconnect with fresh
+   * tickets, so a changed role or a removed member takes effect within that
+   * time. A connection that sends something is checked on every message.
+   */
+  #closeExpiredConnections(): void {
+    const now = Date.now();
+    const limit = this.#connectionLimitMs;
+    if (now - this.#lastSweep < Math.min(SWEEP_EVERY_MS, limit / 2)) return;
+    this.#lastSweep = now;
+    for (const connection of this.getConnections()) {
+      if (connectionExpired(sinceOf(connection), now, limit)) {
+        connection.close(SYNC_CLOSE_CODES.ticketRequired, "ticket required");
+      }
+    }
+  }
+
   #others(connection: Connection): Connection[] {
     return [...this.getConnections()].filter(
       (other) => other.id !== connection.id,
@@ -257,9 +352,13 @@ export class BoardRoom extends YServer<Env> {
     }
   }
 
-  /** While the room is refusing connections, nothing may change its document. */
-  override isReadOnly(): boolean {
-    return this.#refusal !== null;
+  /**
+   * Whether y-partyserver must drop what this connection sends to the
+   * document. Viewers may only look, and while the room is refusing
+   * connections nothing may change its document.
+   */
+  override isReadOnly(connection: Connection): boolean {
+    return this.#refusal !== null || !mayEdit(accessOf(connection));
   }
 
   override async onSave(): Promise<void> {

@@ -16,13 +16,19 @@ Requires Node.js 22.12 or newer and pnpm 12.
 pnpm install
 ```
 
+The sync server only lets in browsers that bring a ticket signed by the web app. Make the key pair once; this writes it into `apps/web/.env.local` and `apps/sync/.dev.vars` without printing it:
+
+```bash
+node scripts/ticket-keys.mjs
+```
+
 ```bash
 pnpm dev
 ```
 
 This starts the web app on `http://localhost:3000` and the sync server on `http://127.0.0.1:8787`. Open `http://localhost:3000/demo`.
 
-That is all the board needs: without a database, the sync server keeps boards in its own local storage. To keep them in Supabase as well:
+That is all the board needs. Everyone on the demo board is a guest with a made-up name, kept in a cookie. Without a database, the sync server keeps boards in its own local storage. To keep them in Supabase as well:
 
 1. Create a Supabase project.
 2. Put its transaction pooler connection string (port 6543) in `apps/web/.env.local` and `apps/sync/.dev.vars` as `DATABASE_URL`. See `.env.example`.
